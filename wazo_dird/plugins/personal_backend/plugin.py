@@ -66,7 +66,7 @@ class PersonalBackend(BaseSourcePlugin):
         if not args or not args['user_uuid']:
             return []
         matching_contacts = self._search_engine.find_personal_contacts(
-            args['user_uuid'], term
+            args['user_uuid'], term, limit=args['limit']
         )
         return self.format_contacts(matching_contacts)
 

@@ -64,6 +64,9 @@ class LookupArgs(TypedDict):
     user_uuid: str | None
     # deprecated alias of user_uuid, kept for third-party backends
     xivo_user_uuid: str | None
+    # the most results the lookup returns; the lookup service still cuts the
+    # aggregated results, so a backend may use it only to save work
+    limit: int | None
 
 
 class BaseSourcePlugin(metaclass=abc.ABCMeta):

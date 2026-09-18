@@ -24,6 +24,7 @@ from hamcrest import (
     instance_of,
     not_,
     only_contains,
+    starts_with,
 )
 from wazo_dird_client import Client as DirdClient
 from wazo_test_helpers.hamcrest.raises import raises
@@ -871,22 +872,17 @@ class TestPluginLookup(BasePhonebookCRUDTestCase):
     def test_plugin_lookup(self):
         result = self.client.directories.lookup(term=' 5', profile='default')
 
-        expected_count = 111
-
+        # 111 contacts match; the lookup returns at most 50 of them
         assert_that(
             result,
             has_entries(
                 results=all_of(
-                    has_length(expected_count),
-                    has_item(
+                    has_length(50),
+                    only_contains(
                         has_entries(
                             backend='phonebook',
                             source=self.source_name,
-                            column_values=contains_exactly(
-                                'Contact 5',
-                                'McContact',
-                                '1000000005',
-                            ),
+                            column_values=has_item(starts_with('Contact 5')),
                         )
                     ),
                 ),

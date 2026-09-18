@@ -1,5 +1,11 @@
 # Changelog
 
+## 27.01
+
+* `GET /0.1/directories/lookup/<profile>` and
+  `GET /0.1/directories/lookup/<profile>/<user_uuid>` now return at most 50
+  results. Before, they returned every match of every source.
+
 ## 26.12
 
 * New endpoint `GET /0.1/metrics`: Prometheus metrics, without authentication.
