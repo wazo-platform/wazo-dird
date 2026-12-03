@@ -18,7 +18,8 @@ Profile = dict[str, Any]
 class ProfileCache:
     """Profiles by tenant and name, kept `ttl` seconds or until `clear`
 
-    Any profile, source or display write empties it; each caller gets a copy.
+    Any profile, source, display or phonebook write empties it; each caller
+    gets a copy.
     """
 
     def __init__(self, ttl: int, clock: Callable[[], float] = time.monotonic) -> None:

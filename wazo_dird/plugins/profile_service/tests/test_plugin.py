@@ -3,21 +3,19 @@
 
 import unittest
 from typing import cast
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from hamcrest import (
-    assert_that,
-    calling,
-    equal_to,
-    has_entries,
-    instance_of,
-    raises,
-    same_instance,
-)
+from hamcrest import assert_that, calling, equal_to, has_entries, raises
 
 # Bound at import: TestConfig replaces config._DEFAULT_CONFIG while it runs
 from wazo_dird.config import _DEFAULT_CONFIG
-from wazo_dird.exception import NoSuchProfile, NoSuchProfileNameAPIException
+from wazo_dird.exception import (
+    NoSuchDisplay,
+    NoSuchProfile,
+    NoSuchProfileAPIException,
+    NoSuchProfileNameAPIException,
+    NoSuchSource,
+)
 from wazo_dird.plugin_manager import ServiceDependencies
 
 from .. import cache as cache_module
@@ -126,9 +124,11 @@ class TestProfileWritesClearAfterTheDatabase(unittest.TestCase):
         self.calls = Mock()
         self.service = _ProfileService(self.calls.crud, Mock(), self.calls.cache)
 
+    def names(self) -> list[str]:
+        return [name for name, _, _ in self.calls.mock_calls]
+
     def assert_order(self, crud_call: str) -> None:
-        names = [name for name, _, _ in self.calls.mock_calls]
-        assert_that(names, equal_to([crud_call, 'cache.clear']))
+        assert_that(self.names(), equal_to([crud_call, 'cache.clear']))
 
     def test_create(self):
         self.service.create(name='other', tenant_uuid=TENANT)
@@ -145,16 +145,35 @@ class TestProfileWritesClearAfterTheDatabase(unittest.TestCase):
 
         self.assert_order('crud.delete')
 
-    def test_a_refused_write_keeps_the_cache(self):
+    def test_a_refused_delete_keeps_the_cache(self):
         self.calls.crud.delete.side_effect = NoSuchProfile(uuid='p1')
 
-        try:
-            self.service.delete('p1', [TENANT])
-        except Exception:
-            pass
+        assert_that(
+            calling(self.service.delete).with_args('p1', [TENANT]),
+            raises(NoSuchProfileAPIException),
+        )
 
-        names = [name for name, _, _ in self.calls.mock_calls]
-        assert_that(names, equal_to(['crud.delete']))
+        assert_that(self.names(), equal_to(['crud.delete']))
+
+    def test_a_refused_create_keeps_the_cache(self):
+        self.calls.crud.create.side_effect = NoSuchDisplay(uuid='d1')
+
+        assert_that(
+            calling(self.service.create).with_args(name='other', tenant_uuid=TENANT),
+            raises(NoSuchDisplay),
+        )
+
+        assert_that(self.names(), equal_to(['crud.create']))
+
+    def test_a_refused_edit_keeps_the_cache(self):
+        self.calls.crud.edit.side_effect = NoSuchSource(uuid='s1')
+
+        assert_that(
+            calling(self.service.edit).with_args('p1', [TENANT], name='default'),
+            raises(NoSuchSource),
+        )
+
+        assert_that(self.names(), equal_to(['crud.edit']))
 
 
 class TestDefaultConfig(unittest.TestCase):
@@ -165,6 +184,10 @@ class TestDefaultConfig(unittest.TestCase):
 class TestProfileServicePluginLoad(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, cache_module, '_shared_cache', None)
+        patcher = patch('wazo_dird.plugins.profile_service.plugin.database')
+        self.crud = patcher.start().ProfileCRUD.return_value
+        self.addCleanup(patcher.stop)
+        self.crud.list_.return_value = [PROFILE]
 
     def load(self, ttl: int) -> _ProfileService:
         dependencies = cast(
@@ -178,18 +201,22 @@ class TestProfileServicePluginLoad(unittest.TestCase):
 
     def test_the_service_reads_through_the_shared_cache(self):
         service = self.load(30)
-
-        assert_that(service._profile_cache, instance_of(ProfileCache))
-        assert_that(
-            service._profile_cache,
-            same_instance(
-                cache_module.shared_profile_cache(
-                    {'profile_service': {'cache_ttl': 30}}
-                )
-            ),
+        service.get_by_name(TENANT, 'default')
+        shared = cache_module.shared_profile_cache(
+            {'profile_service': {'cache_ttl': 30}}
         )
+        assert shared is not None
+        loader = Mock()
+
+        shared.get_or_load(TENANT, 'default', loader)
+
+        loader.assert_not_called()
+        assert_that(self.crud.list_.call_count, equal_to(1))
 
     def test_a_ttl_of_zero_gives_no_cache(self):
         service = self.load(0)
 
-        assert_that(service._profile_cache, equal_to(None))
+        service.get_by_name(TENANT, 'default')
+        service.get_by_name(TENANT, 'default')
+
+        assert_that(self.crud.list_.call_count, equal_to(2))
