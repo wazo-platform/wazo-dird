@@ -92,6 +92,10 @@ class FavoritesServiceConfig(TypedDict, total=False):
     executor_workers: int | None
 
 
+class ProfileServiceConfig(TypedDict, total=False):
+    cache_ttl: int
+
+
 class Config(TypedDict, total=False):
     uuid: str
     auth: AuthConfig
@@ -108,6 +112,7 @@ class Config(TypedDict, total=False):
     reverse_service: ReverseServiceConfig
     lookup_service: LookupServiceConfig
     favorites_service: FavoritesServiceConfig
+    profile_service: ProfileServiceConfig
     user: str
     bus: BusConfig
     consul: ConsulConfig
@@ -204,6 +209,9 @@ _DEFAULT_CONFIG: Config = {
     },
     'favorites_service': {
         'executor_workers': None,  # None: inherit rest_api.max_threads
+    },
+    'profile_service': {
+        'cache_ttl': 30,
     },
     'services': {
         'service_discovery': {
