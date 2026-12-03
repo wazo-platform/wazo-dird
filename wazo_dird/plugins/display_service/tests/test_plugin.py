@@ -3,9 +3,9 @@
 
 import unittest
 from typing import cast
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from hamcrest import assert_that, equal_to, same_instance
+from hamcrest import assert_that, equal_to
 
 from wazo_dird.plugin_manager import ServiceDependencies
 from wazo_dird.plugins.profile_service import cache as cache_module
@@ -80,24 +80,36 @@ class TestDisplayWritesClearAfterTheDatabase(unittest.TestCase):
 class TestDisplayServicePluginLoad(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, cache_module, '_shared_cache', None)
+        patcher = patch('wazo_dird.plugins.display_service.plugin.database')
+        self.database = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def load(self, ttl: int) -> _DisplayService:
         dependencies = cast(
-            ServiceDependencies, {'config': {'profile_service': {'cache_ttl': ttl}}}
+            ServiceDependencies,
+            {'config': {'profile_service': {'cache_ttl': ttl}}},
         )
         return DisplayServicePlugin().load(dependencies)
 
-    def test_the_service_empties_the_shared_cache(self):
+    def test_a_write_empties_the_shared_cache(self):
         service = self.load(30)
-
-        assert_that(
-            service._profile_cache,
-            same_instance(
-                cache_module.shared_profile_cache(
-                    {'profile_service': {'cache_ttl': 30}}
-                )
-            ),
+        shared = cache_module.shared_profile_cache(
+            {'profile_service': {'cache_ttl': 30}}
         )
+        assert shared is not None
+        loader = Mock(return_value={'name': 'default'})
+        shared.get_or_load(TENANT, 'default', loader)
 
-    def test_a_ttl_of_zero_gives_no_cache(self):
-        assert_that(self.load(0)._profile_cache, equal_to(None))
+        service.delete('d1', [TENANT])
+        shared.get_or_load(TENANT, 'default', loader)
+
+        assert_that(loader.call_count, equal_to(2))
+
+    def test_a_ttl_of_zero_writes_without_a_cache(self):
+        service = self.load(0)
+
+        service.delete('d1', [TENANT])
+
+        self.database.DisplayCRUD.return_value.delete.assert_called_once_with(
+            [TENANT], 'd1'
+        )

@@ -18,6 +18,7 @@ from wazo_dird.database.queries.phonebook import (
 )
 from wazo_dird.exception import InvalidContactException, InvalidPhonebookException
 from wazo_dird.plugin_manager import ServiceDependencies
+from wazo_dird.plugins.profile_service.cache import ProfileCache, shared_profile_cache
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ class PhonebookServicePlugin(BaseServicePlugin):
         return _PhonebookService(
             database.PhonebookCRUD(Session),
             database.PhonebookContactCRUD(Session),
+            shared_profile_cache(self._config),
         )
 
 
@@ -51,9 +53,13 @@ class _PhonebookService:
         self,
         phonebook_crud: database.PhonebookCRUD,
         contact_crud: database.PhonebookContactCRUD,
+        profile_cache: ProfileCache | None,
     ):
         self._phonebook_crud: database.PhonebookCRUD = phonebook_crud
         self._contact_crud: database.PhonebookContactCRUD = contact_crud
+        # A phonebook source takes its phonebook's name, and a phonebook delete
+        # removes its sources: a phonebook edit or delete empties the profiles
+        self._profile_cache = profile_cache
 
     def list_contacts(
         self,
@@ -141,7 +147,9 @@ class _PhonebookService:
             body: dict[str, Any] = _PhonebookSchema().load(phonebook_info)
         except ValidationError as e:
             raise InvalidPhonebookException(e.messages)
-        return self._phonebook_crud.edit(visible_tenants, phonebook_key, body)
+        phonebook = self._phonebook_crud.edit(visible_tenants, phonebook_key, body)
+        self._clear_profile_cache()
+        return phonebook
 
     def delete_contact(
         self, visible_tenants: list[str], phonebook_key: PhonebookKey, contact_uuid: str
@@ -152,6 +160,11 @@ class _PhonebookService:
         self, visible_tenants: list[str], phonebook_key: PhonebookKey
     ) -> None:
         self._phonebook_crud.delete(visible_tenants, phonebook_key)
+        self._clear_profile_cache()
+
+    def _clear_profile_cache(self) -> None:
+        if self._profile_cache is not None:
+            self._profile_cache.clear()
 
     def get_contact(
         self, visible_tenants: list[str], phonebook_key: PhonebookKey, contact_uuid: str

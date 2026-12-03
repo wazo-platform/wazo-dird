@@ -48,7 +48,7 @@ class TestProfileCache(BaseDirdIntegrationTest):
     def setUp(self):
         super().setUp()
         suffix = uuid.uuid4().hex[:8]
-        phonebook = self.client.phonebook.create(
+        self.phonebook = phonebook = self.client.phonebook.create(
             phonebook_body={'name': f'cache-{suffix}'}
         )
         self.addCleanup(
@@ -177,3 +177,31 @@ class TestProfileCache(BaseDirdIntegrationTest):
             self.client.phonebook_source.delete(self.source['uuid'])
 
             assert_that(self.alice_lookup()['results'], empty())
+
+    def profile_source_names(self) -> list[str]:
+        response = self.client.directories.list_sources(self.profile_name)
+        return [source['name'] for source in response['items']]
+
+    def test_a_phonebook_rename_applies_to_the_next_lookup(self):
+        with self.cache_on():
+            self.profile_source_names()
+            assert_that(self.profile_source_names(), equal_to([self.phonebook['name']]))
+
+            self.client.phonebook.edit(
+                phonebook_uuid=self.phonebook['uuid'],
+                phonebook_body={'name': f'{self.phonebook["name"]}-renamed'},
+            )
+
+            assert_that(
+                self.profile_source_names(),
+                equal_to([f'{self.phonebook["name"]}-renamed']),
+            )
+
+    def test_a_phonebook_delete_applies_to_the_next_lookup(self):
+        with self.cache_on():
+            self.profile_source_names()
+            assert_that(self.profile_source_names(), equal_to([self.phonebook['name']]))
+
+            self.client.phonebook.delete(phonebook_uuid=self.phonebook['uuid'])
+
+            assert_that(self.profile_source_names(), empty())
