@@ -12,6 +12,8 @@ from wazo_dird.database.helpers import Session
 from wazo_dird.plugin_helpers.sorting import sort_contacts
 from wazo_dird.plugin_manager import ServiceDependencies
 
+from .cache import ProfileCache, shared_profile_cache
+
 if TYPE_CHECKING:
     from wazo_dird.controller import Controller
 
@@ -21,40 +23,54 @@ logger = logging.getLogger(__name__)
 class ProfileServicePlugin(BaseServicePlugin):
     def load(self, dependencies: ServiceDependencies) -> _ProfileService:
         controller = dependencies['controller']
-        return _ProfileService(database.ProfileCRUD(Session), controller)
+        return _ProfileService(
+            database.ProfileCRUD(Session),
+            controller,
+            shared_profile_cache(dependencies['config']),
+        )
 
 
 class _ProfileService:
-    def __init__(self, crud: database.ProfileCRUD, controller: Controller) -> None:
+    def __init__(
+        self,
+        crud: database.ProfileCRUD,
+        controller: Controller,
+        profile_cache: ProfileCache | None,
+    ) -> None:
         self._profile_crud = crud
         self._controller = controller
+        self._profile_cache = profile_cache
 
     def count(self, visible_tenants: list[str] | None, **list_params: Any) -> int:
         return self._profile_crud.count(visible_tenants, **list_params)
 
     def create(self, **body: Any) -> dict[str, Any]:
         try:
-            return self._profile_crud.create(body)
+            profile = self._profile_crud.create(body)
         except (exception.NoSuchDisplay, exception.NoSuchSource) as e:
             e.status_code = 400
             raise e
+        self._clear_profile_cache()
+        return profile
 
     def delete(self, profile_uuid: str, visible_tenants: list[str] | None) -> None:
         try:
             self._profile_crud.delete(visible_tenants, profile_uuid)
         except exception.NoSuchProfile as e:
             raise exception.NoSuchProfileAPIException(e.uuid) from e
+        self._clear_profile_cache()
 
     def edit(
         self, profile_uuid: str, visible_tenants: list[str] | None, **body: Any
     ) -> None:
         try:
-            return self._profile_crud.edit(visible_tenants, profile_uuid, body)
+            self._profile_crud.edit(visible_tenants, profile_uuid, body)
         except exception.NoSuchProfile as e:
             raise exception.NoSuchProfileAPIException(e.uuid) from e
         except (exception.NoSuchDisplay, exception.NoSuchSource) as e:
             e.status_code = 400
             raise e
+        self._clear_profile_cache()
 
     def get(
         self, profile_uuid: str, visible_tenants: list[str] | None
@@ -65,10 +81,21 @@ class _ProfileService:
             raise exception.NoSuchProfileAPIException(e.uuid) from e
 
     def get_by_name(self, tenant_uuid: str, name: str) -> dict[str, Any]:
+        if self._profile_cache is None:
+            return self._load_by_name(tenant_uuid, name)
+        return self._profile_cache.get_or_load(
+            tenant_uuid, name, lambda: self._load_by_name(tenant_uuid, name)
+        )
+
+    def _load_by_name(self, tenant_uuid: str, name: str) -> dict[str, Any]:
         for profile in self._profile_crud.list_([tenant_uuid], name=name):
             return profile
 
         raise exception.NoSuchProfile(name=name)
+
+    def _clear_profile_cache(self) -> None:
+        if self._profile_cache is not None:
+            self._profile_cache.clear()
 
     def get_sources_from_profile_name(
         self, tenant_uuid: str, profile_name: str, **list_params: Any

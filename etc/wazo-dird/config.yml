@@ -64,6 +64,13 @@ google_backend:
   # 0 disables the cache.
   contacts_cache_ttl: 300
 
+# Directory profile settings
+profile_service:
+  # Seconds during which a directory profile is reused for lookups. A change
+  # made through the API applies at once; one made in the database, within
+  # this time. 0 disables the cache.
+  cache_ttl: 30
+
 # Consul connection settings
 consul:
   scheme: http

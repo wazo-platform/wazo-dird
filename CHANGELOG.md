@@ -1,5 +1,10 @@
 # Changelog
 
+## 26.12
+
+* New configuration key `profile_service.cache_ttl`: how long a directory
+  profile is cached for lookups, in seconds (default `30`, `0` disables it).
+
 ## 26.11
 
 * `limit=0` now returns an empty page on all list endpoints. Before,
