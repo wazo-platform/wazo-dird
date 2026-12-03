@@ -16,3 +16,8 @@ bus:
   username: guest
   password: guest
   enabled: true
+
+# The suite seeds and removes profiles around the API, between test classes
+# sharing one dird: each read must see the database
+profile_service:
+  cache_ttl: 0
