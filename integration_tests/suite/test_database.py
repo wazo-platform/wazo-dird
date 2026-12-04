@@ -24,7 +24,8 @@ from hamcrest import (
     not_,
     raises,
 )
-from sqlalchemy import and_, exc, func
+from sqlalchemy import and_, event, exc, func
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import scoped_session
 from wazo_test_helpers.hamcrest.uuid_ import uuid_
 
@@ -2230,6 +2231,125 @@ class TestProfileCRUD(_BaseTest):
                 [profile['tenant_uuid']], profile['uuid']
             ),
             not_(raises(Exception)),
+        )
+
+
+@contextmanager
+def counted_statements():
+    statements: list[str] = []
+
+    def count(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(Engine, 'before_cursor_execute', count)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, 'before_cursor_execute', count)
+
+
+class TestProfileCRUDStatements(_BaseTest):
+    tenant_uuid = '4ae0e7d4-74cb-4c8d-9a4a-a6a1a4c4a1e7'
+
+    def setUp(self):
+        super().setUp()
+        self.displays = [
+            self.display_crud.create(
+                self.tenant_uuid, f'display-{i}', [{'title': 'Name', 'field': 'name'}]
+            )
+            for i in range(2)
+        ]
+        self.sources = [
+            self.source_crud.create(
+                'csv',
+                {
+                    'tenant_uuid': self.tenant_uuid,
+                    'name': f'source-{i}',
+                    'searched_columns': [],
+                    'first_matched_columns': [],
+                    'format_columns': {},
+                },
+            )
+            for i in range(7)
+        ]
+        self.small = self._create_profile(
+            'small', self.displays[0], {'lookup': self.sources[:1]}
+        )
+        self.large = self._create_profile(
+            'large',
+            self.displays[1],
+            {
+                'lookup': self.sources[:3],
+                'reverse': self.sources[3:6],
+                'favorites': self.sources[6:],
+            },
+        )
+
+    def tearDown(self):
+        for profile in (self.small, self.large):
+            self.profile_crud.delete(None, profile['uuid'])
+        for source in self.sources:
+            self.source_crud.delete('csv', source['uuid'], visible_tenants=None)
+        for display in self.displays:
+            self.display_crud.delete(None, display['uuid'])
+
+    def _create_profile(self, name, display, services):
+        return self.profile_crud.create(
+            {
+                'tenant_uuid': self.tenant_uuid,
+                'name': name,
+                'display': {'uuid': display['uuid']},
+                'services': {
+                    service: {'sources': [{'uuid': s['uuid']} for s in sources]}
+                    for service, sources in services.items()
+                },
+            }
+        )
+
+    def _statements_of(self, read):
+        with counted_statements() as statements:
+            result = read()
+        return len(statements), result
+
+    def test_a_read_by_name_does_not_grow_with_the_sources(self):
+        small, _ = self._statements_of(
+            lambda: self.profile_crud.list_([self.tenant_uuid], name='small')
+        )
+        large, result = self._statements_of(
+            lambda: self.profile_crud.list_([self.tenant_uuid], name='large')
+        )
+
+        assert_that(large, equal_to(small))
+        assert_that(
+            result[0]['services']['reverse']['sources'],
+            contains_inanyorder(
+                *[has_entries(uuid=s['uuid']) for s in self.sources[3:6]]
+            ),
+        )
+
+    def test_a_read_by_uuid_does_not_grow_with_the_sources(self):
+        small, _ = self._statements_of(
+            lambda: self.profile_crud.get([self.tenant_uuid], self.small['uuid'])
+        )
+        large, result = self._statements_of(
+            lambda: self.profile_crud.get([self.tenant_uuid], self.large['uuid'])
+        )
+
+        assert_that(large, equal_to(small))
+        assert_that(result['display'], has_entries(uuid=self.displays[1]['uuid']))
+
+    def test_a_list_does_not_grow_with_the_profiles(self):
+        one, _ = self._statements_of(
+            lambda: self.profile_crud.list_([self.tenant_uuid], name='large')
+        )
+        both, result = self._statements_of(
+            lambda: self.profile_crud.list_([self.tenant_uuid])
+        )
+
+        assert_that(both, equal_to(one))
+        assert_that(
+            result,
+            contains_inanyorder(has_entries(name='small'), has_entries(name='large')),
         )
 
 
