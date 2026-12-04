@@ -2249,29 +2249,11 @@ def counted_statements():
 
 
 class TestProfileCRUDStatements(_BaseTest):
-    tenant_uuid = '4ae0e7d4-74cb-4c8d-9a4a-a6a1a4c4a1e7'
-
     def setUp(self):
         super().setUp()
-        self.displays = [
-            self.display_crud.create(
-                self.tenant_uuid, f'display-{i}', [{'title': 'Name', 'field': 'name'}]
-            )
-            for i in range(2)
-        ]
-        self.sources = [
-            self.source_crud.create(
-                'csv',
-                {
-                    'tenant_uuid': self.tenant_uuid,
-                    'name': f'source-{i}',
-                    'searched_columns': [],
-                    'first_matched_columns': [],
-                    'format_columns': {},
-                },
-            )
-            for i in range(7)
-        ]
+        self.tenant_uuid = new_uuid()
+        self.displays = [self._create_display(f'display-{i}') for i in range(2)]
+        self.sources = [self._create_source(f'source-{i}') for i in range(7)]
         self.small = self._create_profile(
             'small', self.displays[0], {'lookup': self.sources[:1]}
         )
@@ -2285,16 +2267,31 @@ class TestProfileCRUDStatements(_BaseTest):
             },
         )
 
-    def tearDown(self):
-        for profile in (self.small, self.large):
-            self.profile_crud.delete(None, profile['uuid'])
-        for source in self.sources:
-            self.source_crud.delete('csv', source['uuid'], visible_tenants=None)
-        for display in self.displays:
-            self.display_crud.delete(None, display['uuid'])
+    def _create_display(self, name):
+        display = self.display_crud.create(
+            self.tenant_uuid, name, [{'title': 'Name', 'field': 'name'}]
+        )
+        self.addCleanup(self.display_crud.delete, None, display['uuid'])
+        return display
+
+    def _create_source(self, name):
+        source = self.source_crud.create(
+            'csv',
+            {
+                'tenant_uuid': self.tenant_uuid,
+                'name': name,
+                'searched_columns': [],
+                'first_matched_columns': [],
+                'format_columns': {},
+            },
+        )
+        self.addCleanup(
+            self.source_crud.delete, 'csv', source['uuid'], visible_tenants=None
+        )
+        return source
 
     def _create_profile(self, name, display, services):
-        return self.profile_crud.create(
+        profile = self.profile_crud.create(
             {
                 'tenant_uuid': self.tenant_uuid,
                 'name': name,
@@ -2305,6 +2302,8 @@ class TestProfileCRUDStatements(_BaseTest):
                 },
             }
         )
+        self.addCleanup(self.profile_crud.delete, None, profile['uuid'])
+        return profile
 
     def _statements_of(self, read):
         with counted_statements() as statements:
