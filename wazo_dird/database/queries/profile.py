@@ -267,9 +267,3 @@ class ProfileCRUD(BaseDAO):
             session.flush()
 
         return service.uuid
-
-    @staticmethod
-    def _display_to_dict(display: Any) -> dict[str, Any]:
-        result: dict[str, Any] = display.__dict__
-        result['columns'] = display.columns
-        return result
