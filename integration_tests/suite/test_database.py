@@ -2272,6 +2272,76 @@ class TestProfileCRUD(_BaseTest):
             ),
         )
 
+    @fixtures.display(
+        uuid='00000000-0000-4000-8000-000000000401',
+        tenant_uuid='00000000-0000-4000-8000-000000000203',
+        columns=[{'title': 'Firstname', 'field': 'firstname'}],
+    )
+    @fixtures.source(
+        uuid='00000000-0000-4000-8000-000000000501',
+        tenant_uuid='00000000-0000-4000-8000-000000000203',
+    )
+    @fixtures.source(
+        uuid='00000000-0000-4000-8000-000000000502',
+        tenant_uuid='00000000-0000-4000-8000-000000000203',
+    )
+    @fixtures.profile(
+        name='one',
+        tenant_uuid='00000000-0000-4000-8000-000000000203',
+        display={'uuid': '00000000-0000-4000-8000-000000000401'},
+        services={
+            'lookup': {
+                'sources': [
+                    {'uuid': '00000000-0000-4000-8000-000000000501'},
+                    {'uuid': '00000000-0000-4000-8000-000000000502'},
+                ],
+            },
+        },
+    )
+    @fixtures.profile(
+        name='two',
+        tenant_uuid='00000000-0000-4000-8000-000000000203',
+        display={'uuid': '00000000-0000-4000-8000-000000000401'},
+        services={
+            'reverse': {
+                'sources': [{'uuid': '00000000-0000-4000-8000-000000000502'}],
+            },
+        },
+    )
+    def test_list_detailed(self, two, one, source_2, source_1, display):
+        tenant_uuid = '00000000-0000-4000-8000-000000000203'
+
+        result = self.profile_crud.list_([tenant_uuid])
+
+        assert_that(
+            result,
+            contains_inanyorder(
+                has_entries(
+                    name='one',
+                    display=display,
+                    services=has_entries(
+                        lookup=has_entries(
+                            sources=contains_inanyorder(
+                                has_entries(uuid=source_1['uuid']),
+                                has_entries(uuid=source_2['uuid']),
+                            ),
+                        ),
+                    ),
+                ),
+                has_entries(
+                    name='two',
+                    display=display,
+                    services=has_entries(
+                        reverse=has_entries(
+                            sources=contains_inanyorder(
+                                has_entries(uuid=source_2['uuid']),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
     @fixtures.profile(
         name='one',
         tenant_uuid='f537dcbf-2504-428f-967d-503cf7cbb66d',
