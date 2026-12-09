@@ -8,16 +8,24 @@ from typing import Any
 from sqlalchemy import and_, exc, func, text
 from sqlalchemy.orm import Query
 from sqlalchemy.orm import Session as BaseSession
+from sqlalchemy.orm import selectinload
 
 from wazo_dird import exception
 from wazo_dird.database import schemas
 
-from .. import Profile, ProfileService, ProfileServiceSource, Service
+from .. import Display, Profile, ProfileService, ProfileServiceSource, Service
 from .base import BaseDAO, extract_constraint_name
 
 
 class ProfileCRUD(BaseDAO):
     _profile_schema = schemas.ProfileSchema()
+    _schema_relationships = (
+        selectinload(Profile.display).selectinload(Display.columns),
+        selectinload(Profile.services).selectinload(ProfileService.service),
+        selectinload(Profile.services)
+        .selectinload(ProfileService.profile_service_sources)
+        .selectinload(ProfileServiceSource.sources),
+    )
 
     def count(self, visible_tenants: list[str] | None, **list_params: Any) -> int:
         filter_ = self._list_filter(visible_tenants, **list_params)
@@ -79,7 +87,8 @@ class ProfileCRUD(BaseDAO):
     ) -> dict[str, Any]:
         filter_ = self._build_filter(visible_tenants, profile_uuid)
         with self.new_session() as s:
-            profile = s.query(Profile).filter(filter_).first()
+            query = s.query(Profile).options(*self._schema_relationships)
+            profile = query.filter(filter_).first()
             if not profile:
                 raise exception.NoSuchProfile(uuid=profile_uuid)
 
@@ -91,7 +100,8 @@ class ProfileCRUD(BaseDAO):
     ) -> list[dict[str, Any]]:
         filter_ = self._list_filter(visible_tenants, **list_params)
         with self.new_session() as s:
-            query = s.query(Profile).filter(filter_)
+            query = s.query(Profile).options(*self._schema_relationships)
+            query = query.filter(filter_)
             query = self._paginate(query, **list_params)
             result: list[dict[str, Any]] = self._profile_schema.dump(
                 query.all(), many=True
@@ -257,9 +267,3 @@ class ProfileCRUD(BaseDAO):
             session.flush()
 
         return service.uuid
-
-    @staticmethod
-    def _display_to_dict(display: Any) -> dict[str, Any]:
-        result: dict[str, Any] = display.__dict__
-        result['columns'] = display.columns
-        return result
