@@ -26,7 +26,7 @@ from hamcrest import (
     not_,
     raises,
 )
-from sqlalchemy import and_, exc, func, text
+from sqlalchemy import and_, event, exc, func, text
 from sqlalchemy.orm import scoped_session
 from wazo_test_helpers.hamcrest.uuid_ import uuid_
 
@@ -47,6 +47,21 @@ def expected(contact):
     result = {'id': ANY}
     result.update(contact)
     return result
+
+
+@contextmanager
+def executed_statements():
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = Session.get_bind()
+    event.listen(engine, 'before_cursor_execute', record)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, 'before_cursor_execute', record)
 
 
 def with_user_uuid(f):
@@ -2407,6 +2422,73 @@ class TestProfileCRUD(_BaseTest):
 
         result = self.profile_crud.list_([tenant_uuid], name='three')
         assert_that(result, empty())
+
+    @fixtures.display(
+        uuid='00000000-0000-4000-8000-000000000402',
+        tenant_uuid='00000000-0000-4000-8000-000000000204',
+        columns=[{'title': 'Firstname', 'field': 'firstname'}],
+    )
+    @fixtures.display(
+        uuid='00000000-0000-4000-8000-000000000403',
+        tenant_uuid='00000000-0000-4000-8000-000000000204',
+        columns=[{'title': 'Firstname', 'field': 'firstname'}],
+    )
+    @fixtures.source(
+        uuid='00000000-0000-4000-8000-000000000503',
+        tenant_uuid='00000000-0000-4000-8000-000000000204',
+    )
+    @fixtures.source(
+        uuid='00000000-0000-4000-8000-000000000504',
+        tenant_uuid='00000000-0000-4000-8000-000000000204',
+    )
+    @fixtures.source(
+        uuid='00000000-0000-4000-8000-000000000505',
+        tenant_uuid='00000000-0000-4000-8000-000000000204',
+    )
+    @fixtures.profile(
+        name='small',
+        tenant_uuid='00000000-0000-4000-8000-000000000204',
+        display={'uuid': '00000000-0000-4000-8000-000000000402'},
+        services={
+            'lookup': {'sources': [{'uuid': '00000000-0000-4000-8000-000000000503'}]},
+        },
+    )
+    @fixtures.profile(
+        name='large',
+        tenant_uuid='00000000-0000-4000-8000-000000000204',
+        display={'uuid': '00000000-0000-4000-8000-000000000403'},
+        services={
+            'lookup': {
+                'sources': [
+                    {'uuid': '00000000-0000-4000-8000-000000000503'},
+                    {'uuid': '00000000-0000-4000-8000-000000000504'},
+                ],
+            },
+            'reverse': {
+                'sources': [{'uuid': '00000000-0000-4000-8000-000000000505'}],
+            },
+            'favorites': {
+                'sources': [
+                    {'uuid': '00000000-0000-4000-8000-000000000504'},
+                    {'uuid': '00000000-0000-4000-8000-000000000505'},
+                ],
+            },
+        },
+    )
+    def test_read_statements_do_not_grow_with_sources(self, large, small, *_):
+        tenant_uuid = '00000000-0000-4000-8000-000000000204'
+
+        with executed_statements() as small_statements:
+            self.profile_crud.get([tenant_uuid], small['uuid'])
+        with executed_statements() as large_statements:
+            self.profile_crud.get([tenant_uuid], large['uuid'])
+        assert_that(len(large_statements), equal_to(len(small_statements)))
+
+        with executed_statements() as small_statements:
+            self.profile_crud.list_([tenant_uuid], name='small')
+        with executed_statements() as all_statements:
+            self.profile_crud.list_([tenant_uuid])
+        assert_that(len(all_statements), equal_to(len(small_statements)))
 
     @fixtures.profile()
     def test_delete(self, profile):
