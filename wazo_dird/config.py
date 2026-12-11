@@ -96,6 +96,13 @@ class GoogleBackendConfig(TypedDict, total=False):
     contacts_cache_ttl: int
 
 
+class WazoUserBackendConfig(TypedDict, total=False):
+    contacts_cache_ttl: float
+    contacts_cache_max_age: float
+    contacts_cache_page_size: int
+    contacts_cache_load_workers: int
+
+
 class Config(TypedDict, total=False):
     uuid: str
     auth: AuthConfig
@@ -113,6 +120,7 @@ class Config(TypedDict, total=False):
     lookup_service: LookupServiceConfig
     favorites_service: FavoritesServiceConfig
     google_backend: GoogleBackendConfig
+    wazo_user_backend: WazoUserBackendConfig
     user: str
     bus: BusConfig
     consul: ConsulConfig
@@ -213,6 +221,12 @@ _DEFAULT_CONFIG: Config = {
     },
     'google_backend': {
         'contacts_cache_ttl': 300,
+    },
+    'wazo_user_backend': {
+        'contacts_cache_ttl': 60,
+        'contacts_cache_max_age': 600,
+        'contacts_cache_page_size': 5000,
+        'contacts_cache_load_workers': 2,
     },
     'services': {
         'service_discovery': {

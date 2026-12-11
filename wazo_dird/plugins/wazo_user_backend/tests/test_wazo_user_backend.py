@@ -8,6 +8,7 @@ from unittest.mock import Mock, call, patch
 from hamcrest import (
     assert_that,
     contains_exactly,
+    contains_inanyorder,
     contains_string,
     empty,
     equal_to,
@@ -38,7 +39,8 @@ AUTH_CONFIG = {
     'password': 'bar',
 }
 CONFD_CONFIG = {'host': 'xivo.example.com', 'port': 9486, 'version': '1.1'}
-DEFAULT_ARGS = {
+DEFAULT_ARGS: dict[str, Any] = {
+    'main_config': {'wazo_user_backend': {'contacts_cache_ttl': 0}},
     'config': {
         'uuid': 'ae086548-2d36-4367-8914-8dfcd8645ca7',
         'backend': 'wazo',
@@ -47,7 +49,7 @@ DEFAULT_ARGS = {
         'auth': AUTH_CONFIG,
         'name': 'my_test_xivo',
         'searched_columns': ['firstname', 'lastname', 'full_name'],
-    }
+    },
 }
 UUID = 'my-wazo-uuid'
 
@@ -208,7 +210,7 @@ class TestWazoUserBackendLoad(_BaseTest):
         config['first_matched_columns'] = first_matched_columns
         with patch('wazo_dird.plugins.wazo_user_backend.plugin.registry'):
             self._source.load(
-                cast(SourcePluginDependencies, {'config': config}),
+                cast(SourcePluginDependencies, dict(DEFAULT_ARGS, config=config)),
             )
 
     def test_load_accepts_a_column_confd_can_match_exactly(self):
@@ -225,6 +227,14 @@ class TestWazoUserBackendLoad(_BaseTest):
 
         assert_that(self._source._first_matched_columns, contains_exactly('exten'))
         assert_that(logs.output, contains_exactly(contains_string("'number'")))
+
+    def test_a_source_with_a_column_confd_cannot_match_lists_its_contacts(self):
+        with self.assertLogs(PLUGIN_LOGGER, 'WARNING'):
+            self._load(['number'])
+        assert self._source._client is not None
+        self._source._client.users.list.return_value = {'items': [], 'total': 0}
+
+        assert_that(self._source.list_contacts(), equal_to({'items': [], 'total': 0}))
 
 
 class TestWazoUserBackendSearch(_BaseTest):
@@ -434,7 +444,7 @@ class TestWazoUserBackendSearch(_BaseTest):
             view='directory', uuid=f'{UUID_1},{UUID_2}'
         )
 
-        assert_that(result, contains_exactly(SOURCE_1, SOURCE_2))
+        assert_that(result, contains_inanyorder(SOURCE_1, SOURCE_2))
 
     def test_list_splits_large_requests_in_batches(self):
         uuids = [f'{i:08d}-1111-4111-8111-111111111111' for i in range(21)]
