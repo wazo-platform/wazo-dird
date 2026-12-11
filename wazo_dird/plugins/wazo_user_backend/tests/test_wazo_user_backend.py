@@ -48,7 +48,7 @@ DEFAULT_ARGS = {
         'searched_columns': ['firstname', 'lastname', 'full_name'],
     }
 }
-UUID = 'my-xivo-uuid'
+UUID = 'my-wazo-uuid'
 
 UUID_1 = '55abf77c-5744-44a0-9c36-34da29f647cb'
 UUID_2 = '22f51ae2-296d-4340-a7d5-3567ae66df73'
