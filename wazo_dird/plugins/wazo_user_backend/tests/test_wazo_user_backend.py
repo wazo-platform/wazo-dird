@@ -7,22 +7,23 @@ from unittest.mock import Mock, call, patch
 
 from hamcrest import (
     assert_that,
-    calling,
     contains_exactly,
+    contains_string,
     empty,
     equal_to,
     has_entries,
     is_,
     none,
-    raises,
 )
 from requests import HTTPError, RequestException
 
 from wazo_dird import make_result_class
-from wazo_dird.exception import InvalidConfigError, SourceUnavailable
+from wazo_dird.exception import SourceUnavailable
 from wazo_dird.plugins.base_plugins import SourcePluginDependencies
 
 from ..plugin import WazoUserPlugin
+
+PLUGIN_LOGGER = 'wazo_dird.plugins.wazo_user_backend.plugin'
 
 
 def _http_error(status_code: int) -> RequestException:
@@ -218,11 +219,12 @@ class TestWazoUserBackendLoad(_BaseTest):
             contains_exactly('exten', 'mobile_phone_number'),
         )
 
-    def test_load_refuses_a_column_confd_cannot_match_exactly(self):
-        assert_that(
-            calling(self._load).with_args(['number']),
-            raises(InvalidConfigError),
-        )
+    def test_load_drops_a_column_confd_cannot_match_exactly_with_a_warning(self):
+        with self.assertLogs(PLUGIN_LOGGER, 'WARNING') as logs:
+            self._load(['number', 'exten'])
+
+        assert_that(self._source._first_matched_columns, contains_exactly('exten'))
+        assert_that(logs.output, contains_exactly(contains_string("'number'")))
 
 
 class TestWazoUserBackendSearch(_BaseTest):

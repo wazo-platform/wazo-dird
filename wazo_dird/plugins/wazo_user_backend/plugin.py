@@ -12,7 +12,7 @@ from unidecode import unidecode
 from wazo_confd_client import Client as ConfdClient
 
 from wazo_dird import BaseSourcePlugin, make_result_class
-from wazo_dird.exception import InvalidConfigError, SourceUnavailable
+from wazo_dird.exception import SourceUnavailable
 from wazo_dird.helpers import BackendViewDependencies, BaseBackendView
 from wazo_dird.plugin_helpers.confd_client_registry import registry
 from wazo_dird.plugins.base_plugins import LookupArgs, SourcePluginDependencies
@@ -75,11 +75,11 @@ class WazoUserPlugin(BaseSourcePlugin):
 
     def load(self, dependencies: SourcePluginDependencies) -> None:
         config = dependencies['config']
+        self.name = config['name']
         self._searched_columns = config.get('searched_columns', [])
-        self._first_matched_columns = self._validate_first_matched_columns(
+        self._first_matched_columns = self._supported_first_matched_columns(
             config.get('first_matched_columns', [])
         )
-        self.name = config['name']
         self._client = registry.get(config)
 
         self._SourceResult = make_result_class(
@@ -122,18 +122,18 @@ class WazoUserPlugin(BaseSourcePlugin):
         logger.debug('Found no match')
         return None
 
-    @staticmethod
-    def _validate_first_matched_columns(columns: list[str]) -> list[str]:
+    def _supported_first_matched_columns(self, columns: list[str]) -> list[str]:
         unsupported = [
             column for column in columns if column not in FIRST_MATCHED_COLUMNS
         ]
         if unsupported:
-            raise InvalidConfigError(
-                'sources/first_matched_columns',
-                f'confd cannot match {unsupported} exactly; '
-                f'expected any of {FIRST_MATCHED_COLUMNS}',
+            logger.warning(
+                '%s: confd cannot match %s exactly, ignored; expected any of %s',
+                self.name,
+                unsupported,
+                FIRST_MATCHED_COLUMNS,
             )
-        return columns
+        return [column for column in columns if column in FIRST_MATCHED_COLUMNS]
 
     def _fetch_exact_matches(
         self, column: str, terms: list[str]
