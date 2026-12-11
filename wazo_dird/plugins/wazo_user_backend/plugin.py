@@ -71,7 +71,7 @@ class WazoUserPlugin(BaseSourcePlugin):
     def __init__(self) -> None:
         self._client = None
         self._uuid: str | None = None
-        self._search_params: dict[str, Any] = {'view': 'directory', 'recurse': True}
+        self._search_params: dict[str, Any] = {'view': 'directory'}
 
     def load(self, dependencies: SourcePluginDependencies) -> None:
         config = dependencies['config']

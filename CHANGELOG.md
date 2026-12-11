@@ -6,6 +6,11 @@
   It is served by the `metrics` view plugin, disabled by default; enable it with
   `enabled_plugins: {views: {metrics: true}}`.
 
+* A `wazo` source now reads the users of its tenant only, not of its
+  sub-tenants. Set `extra_search_params: {recurse: true}` on a source to read
+  the sub-tenants as before. A source with `auth: {username, password}` reads
+  only the tenant of that user.
+
 ## 26.11
 
 * `limit=0` now returns an empty page on all list endpoints. Before,

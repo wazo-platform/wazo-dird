@@ -239,7 +239,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.search(term='paul')
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', search='paul'
+            view='directory', search='paul'
         )
 
         assert_that(result, empty())
@@ -252,7 +252,7 @@ class TestWazoUserBackendSearch(_BaseTest):
             result = self._source.search(term=term)
 
             self._confd_client.users.list.assert_called_with(
-                recurse=True, view='directory', search=term
+                view='directory', search=term
             )
 
             assert_that(result, contains_exactly(SOURCE_2))
@@ -268,7 +268,21 @@ class TestWazoUserBackendSearch(_BaseTest):
 
             client = registry.get.return_value
             client.users.list.assert_called_once_with(
-                recurse=True, view='directory', search='paul', context='inside'
+                view='directory', search='paul', context='inside'
+            )
+
+    def test_that_a_source_reads_its_sub_tenants_with_extra_search_params(self):
+        config = dict(DEFAULT_ARGS)
+        config['config']['extra_search_params'] = {'recurse': True}
+
+        with patch('wazo_dird.plugins.wazo_user_backend.plugin.registry') as registry:
+            self._source.load(cast(SourcePluginDependencies, DEFAULT_ARGS))
+
+            self._source.search(term='paul')
+
+            client = registry.get.return_value
+            client.users.list.assert_called_once_with(
+                view='directory', search='paul', recurse=True
             )
 
     def test_search_with_no_accent(self):
@@ -277,7 +291,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.search(term='accent')
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', search='accent'
+            view='directory', search='accent'
         )
 
         assert_that(result, contains_exactly(SOURCE_2))
@@ -288,7 +302,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.search(term='accént')
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', search='accént'
+            view='directory', search='accént'
         )
 
         assert_that(result, contains_exactly(SOURCE_2))
@@ -299,7 +313,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.first_match('1234')
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', exten='1234'
+            view='directory', exten='1234'
         )
 
         assert_that(result, equal_to(SOURCE_2))
@@ -310,7 +324,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.first_match('1234')
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', exten='1234'
+            view='directory', exten='1234'
         )
 
         assert_that(result, equal_to(SOURCE_2))
@@ -322,8 +336,8 @@ class TestWazoUserBackendSearch(_BaseTest):
 
         self._confd_client.users.list.assert_has_calls(
             [
-                call(recurse=True, view='directory', exten='5555551234'),
-                call(recurse=True, view='directory', mobile_phone_number='5555551234'),
+                call(view='directory', exten='5555551234'),
+                call(view='directory', mobile_phone_number='5555551234'),
             ]
         )
 
@@ -352,7 +366,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.first_match('12')
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', exten='12'
+            view='directory', exten='12'
         )
 
         assert_that(result, is_(none()))
@@ -363,7 +377,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.match_all(['1234', '5678'])
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', exten='1234,5678'
+            view='directory', exten='1234,5678'
         )
 
         assert_that(result, has_entries({'1234': SOURCE_2}))
@@ -374,7 +388,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.match_all(['12'])
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', exten='12'
+            view='directory', exten='12'
         )
 
         assert_that(result, has_entries({}))
@@ -386,8 +400,8 @@ class TestWazoUserBackendSearch(_BaseTest):
 
         self._confd_client.users.list.assert_has_calls(
             [
-                call(recurse=True, view='directory', exten='12'),
-                call(recurse=True, view='directory', mobile_phone_number='12'),
+                call(view='directory', exten='12'),
+                call(view='directory', mobile_phone_number='12'),
             ]
         )
 
@@ -397,7 +411,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.list(unique_ids=[unknown_uuid])
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', uuid=unknown_uuid
+            view='directory', uuid=unknown_uuid
         )
 
         assert_that(result, empty())
@@ -406,7 +420,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.list(unique_ids=[UUID_1])
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', uuid=UUID_1
+            view='directory', uuid=UUID_1
         )
 
         assert_that(result, contains_exactly(SOURCE_1))
@@ -415,7 +429,7 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source.list(unique_ids=[UUID_1, UUID_2])
 
         self._confd_client.users.list.assert_called_once_with(
-            recurse=True, view='directory', uuid=f'{UUID_1},{UUID_2}'
+            view='directory', uuid=f'{UUID_1},{UUID_2}'
         )
 
         assert_that(result, contains_exactly(SOURCE_1, SOURCE_2))
@@ -429,11 +443,9 @@ class TestWazoUserBackendSearch(_BaseTest):
         first_call, second_call = self._confd_client.users.list.call_args_list
         assert_that(
             first_call,
-            equal_to(call(recurse=True, view='directory', uuid=','.join(uuids[:20]))),
+            equal_to(call(view='directory', uuid=','.join(uuids[:20]))),
         )
-        assert_that(
-            second_call, equal_to(call(recurse=True, view='directory', uuid=uuids[20]))
-        )
+        assert_that(second_call, equal_to(call(view='directory', uuid=uuids[20])))
 
     def test_canonical_unique_id_of_a_uuid_confd_knows_is_that_uuid(self):
         self._confd_client.users.get.return_value = CONFD_USER_1
