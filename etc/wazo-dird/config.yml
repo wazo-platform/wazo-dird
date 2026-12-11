@@ -57,6 +57,20 @@ bus:
   port: 5672
   exchange_name: wazo-headers
 
+# Wazo user backend settings
+wazo_user_backend:
+  # Seconds a copy of all wazo users answers requests before it is reloaded in
+  # the background. 0 asks confd for each request.
+  contacts_cache_ttl: 60
+  # Seconds after which the copy is not used, when no reload succeeded since:
+  # confd is down, or no request asked for a reload. Requests then ask confd.
+  # A value below contacts_cache_ttl acts as contacts_cache_ttl.
+  contacts_cache_max_age: 600
+  # Users in each confd request of a load.
+  contacts_cache_page_size: 5000
+  # Loads that run at the same time, for all wazo sources.
+  contacts_cache_load_workers: 2
+
 # Google backend settings
 google_backend:
   # Seconds during which a Google account's contacts are reused for lookups,

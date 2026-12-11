@@ -6,6 +6,19 @@
   It is served by the `metrics` view plugin, disabled by default; enable it with
   `enabled_plugins: {views: {metrics: true}}`.
 
+* New configuration keys `wazo_user_backend.contacts_cache_ttl` (seconds, default
+  `60`, `0` disables), `contacts_cache_max_age` (seconds, default `600`),
+  `contacts_cache_page_size` (default `5000`) and `contacts_cache_load_workers`
+  (default `2`). A `wazo` source answers lookups, contact listings and favorites
+  from a copy of its confd users, reloaded in the background after the TTL. A
+  copy that reached the max age is not used: requests ask confd until a reload
+  succeeds, also while confd is down.
+
+* A `wazo` source now reads the users of its tenant only, not of its
+  sub-tenants. Set `extra_search_params: {recurse: true}` on a source to read
+  the sub-tenants as before; such a source has no user cache. A source with
+  `auth: {username, password}` reads only the tenant of that user.
+
 ## 26.11
 
 * `limit=0` now returns an empty page on all list endpoints. Before,

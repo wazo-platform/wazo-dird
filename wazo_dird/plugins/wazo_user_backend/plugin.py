@@ -4,15 +4,18 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Iterator
-from typing import Any, cast
+import math
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from time import monotonic
+from typing import Any, TypeVar, cast
 
-from requests.exceptions import ConnectionError, RequestException
+from requests.exceptions import RequestException
 from unidecode import unidecode
 from wazo_confd_client import Client as ConfdClient
 
 from wazo_dird import BaseSourcePlugin, make_result_class
-from wazo_dird.exception import InvalidConfigError, SourceUnavailable
+from wazo_dird.config import _DEFAULT_CONFIG
+from wazo_dird.exception import SourceUnavailable, WazoConfdError
 from wazo_dird.helpers import BackendViewDependencies, BaseBackendView
 from wazo_dird.plugin_helpers.confd_client_registry import registry
 from wazo_dird.plugins.base_plugins import LookupArgs, SourcePluginDependencies
@@ -20,12 +23,56 @@ from wazo_dird.plugins.source_result import _SourceResult as SourceResult
 from wazo_dird.utils import is_uuid
 
 from . import http
+from .cache import RefreshingSnapshot, shared_refresh_executor, stop_refresh_executor
 from .schemas import FIRST_MATCHED_COLUMNS
+from .user_snapshot import User, UserSnapshot, is_plain_listing, sql_order_key
 
 logger = logging.getLogger(__name__)
 
 # confd documents maxItems 20 on the `uuid` filter of GET /users
 LIST_BATCH_SIZE = 20
+
+
+# the columns of confd's `search` filter that the directory view sends
+CONFD_SEARCHED_COLUMNS = (
+    'description',
+    'userfield',
+    'email',
+    'mobile_phone_number',
+    'exten',
+)
+
+
+def _confd_folded(user: User) -> tuple[str, ...]:
+    # caller_id is not in the view: by default, it is the first and last name
+    caller_id = ' '.join(name for name in (user['firstname'], user['lastname']) if name)
+    values = (caller_id, *(user.get(column) for column in CONFD_SEARCHED_COLUMNS))
+    return tuple(unidecode(str(value).lower()) for value in values if value)
+
+
+N = TypeVar('N', int, float)
+
+
+def _setting(
+    settings: Mapping[str, Any],
+    key: str,
+    convert: Callable[[Any], N],
+    minimum: float = -math.inf,
+) -> N:
+    defaults = cast('Mapping[str, Any]', _DEFAULT_CONFIG['wazo_user_backend'])
+    default = convert(defaults[key])
+    raw = settings.get(key, default)
+    try:
+        value = convert(raw)
+    except (TypeError, ValueError):
+        pass
+    else:
+        if value >= minimum:
+            return value
+    logger.warning(
+        'wazo_user_backend.%s: invalid value %r, using %s', key, raw, default
+    )
+    return default
 
 
 class WazoUserView(BaseBackendView):
@@ -67,19 +114,21 @@ class WazoUserPlugin(BaseSourcePlugin):
     _searched_columns: list[str]
     _first_matched_columns: list[str]
     _SourceResult: type[SourceResult]
+    _page_size: int
 
     def __init__(self) -> None:
         self._client = None
         self._uuid: str | None = None
-        self._search_params: dict[str, Any] = {'view': 'directory', 'recurse': True}
+        self._snapshot: RefreshingSnapshot[UserSnapshot] | None = None
+        self._search_params: dict[str, Any] = {'view': 'directory'}
 
     def load(self, dependencies: SourcePluginDependencies) -> None:
         config = dependencies['config']
+        self.name = config['name']
         self._searched_columns = config.get('searched_columns', [])
-        self._first_matched_columns = self._validate_first_matched_columns(
+        self._first_matched_columns = self._supported_first_matched_columns(
             config.get('first_matched_columns', [])
         )
-        self.name = config['name']
         self._client = registry.get(config)
 
         self._SourceResult = make_result_class(
@@ -88,18 +137,45 @@ class WazoUserPlugin(BaseSourcePlugin):
         self._search_params.update(
             cast('dict[str, Any]', config.get('extra_search_params', {}))
         )
+        settings = dependencies['main_config']['wazo_user_backend']
+        ttl = _setting(settings, 'contacts_cache_ttl', float)
+        if ttl > 0 and config.get('extra_search_params'):
+            logger.warning('%s: extra_search_params disable the user cache', self.name)
+        elif ttl > 0:
+            self._page_size = _setting(settings, 'contacts_cache_page_size', int, 1)
+            workers = _setting(settings, 'contacts_cache_load_workers', int, 1)
+            self._snapshot = RefreshingSnapshot(
+                self.name,
+                self._load_snapshot,
+                ttl,
+                shared_refresh_executor(workers),
+                max_age=_setting(settings, 'contacts_cache_max_age', float),
+                errors=(RequestException, KeyError, ValueError),
+                clock=monotonic,
+            )
         logger.info('Wazo %s successfully loaded', config['name'])
 
     def unload(self) -> None:
         registry.unregister_all()
+        stop_refresh_executor()
+
+    def _current_snapshot(self, operation: str) -> UserSnapshot | None:
+        if self._snapshot is None:
+            return None
+        read = self._snapshot.get()
+        if read.stale:
+            logger.info('%s: %s served from a stale snapshot', self.name, operation)
+        return read.value
 
     def search(self, term: str, args: LookupArgs | None = None) -> list[SourceResult]:
         clean_term = unidecode(term.lower())
+        snapshot = self._current_snapshot('lookup')
+        if snapshot is not None:
+            return self._results(snapshot.search(clean_term))
         entries = list(self._fetch_entries(term))
 
         def match_fn(entry: SourceResult) -> bool:
-            raw_values = map(entry.fields.get, self._searched_columns)
-            clean_values = (unidecode(str(value or '').lower()) for value in raw_values)
+            clean_values = self._folded(entry)
             return any(clean_term in value for value in clean_values)
 
         matches = list(filter(match_fn, entries))
@@ -107,6 +183,81 @@ class WazoUserPlugin(BaseSourcePlugin):
             'Fetched %d entries, %d match the term', len(entries), len(matches)
         )
         return matches
+
+    def _results(self, users: Iterable[User]) -> list[SourceResult]:
+        # a snapshot exists, so its load already read the uuid
+        uuid = self._get_wazo_uuid()
+        return [self._source_result_from_entry(user, uuid) for user in users]
+
+    def _folded(self, result: SourceResult) -> tuple[str, ...]:
+        return tuple(
+            unidecode(str(result.fields.get(column) or '').lower())
+            for column in self._searched_columns
+        )
+
+    def _load_snapshot(self) -> UserSnapshot:
+        uuid = self._get_wazo_uuid()
+        users = self._load_users()
+
+        def fold(user: User) -> tuple[str, ...]:
+            return self._folded(self._source_result_from_entry(user, uuid))
+
+        return UserSnapshot.build(users, fold, _confd_folded)
+
+    def _load_users(self) -> list[User]:
+        users, changed = self._read_pages()
+        if changed:
+            logger.info('%s: the users changed during the load, reloading', self.name)
+            users, _ = self._read_pages()
+        return users
+
+    def _read_pages(self) -> tuple[list[User], bool]:
+        """The users, and whether their number changed between the pages.
+
+        `order=id` sorts the id as text, so a user created or deleted during the
+        load can shift any page: one user is then read twice, or not at all.
+        """
+        assert self._client is not None
+        users: dict[str, User] = {}
+        offset, total = 0, None
+        totals: set[int] = set()
+        while total is None or offset < total:
+            page = self._client.users.list(
+                view='directory',
+                order='id',
+                limit=self._page_size,
+                offset=offset,
+            )
+            total = page['total']
+            totals.add(total)
+            # confd gives a row per extension of the main line; only the row of
+            # the main extension has an exten
+            for user in page['items']:
+                known = users.get(user['uuid'])
+                if known is None or user.get('exten') or not known.get('exten'):
+                    users[user['uuid']] = user
+            if not page['items']:
+                break
+            offset += len(page['items'])
+        return list(users.values()), len(totals) > 1
+
+    def list_contacts(self, **params: Any) -> dict[str, Any]:
+        """The users confd lists for `params`, from the snapshot when it can."""
+        plain = is_plain_listing(params)
+        snapshot = self._current_snapshot('listing') if plain else None
+        if snapshot is None:
+            return self._list_confd(**params)
+        return snapshot.listing(params)
+
+    def _list_confd(self, **params: Any) -> dict[str, Any]:
+        assert self._client is not None
+        try:
+            users: dict[str, Any] = self._client.users.list(view='directory', **params)
+        # a malformed answer (not JSON, a bad error body) is a confd failure too
+        except (RequestException, TypeError, ValueError) as e:
+            logger.error('%s: cannot list the users: %s', self.name, e)
+            raise WazoConfdError(self._client, e)
+        return users
 
     def first_match(
         self, term: str, args: dict[str, Any] | None = None
@@ -122,18 +273,18 @@ class WazoUserPlugin(BaseSourcePlugin):
         logger.debug('Found no match')
         return None
 
-    @staticmethod
-    def _validate_first_matched_columns(columns: list[str]) -> list[str]:
+    def _supported_first_matched_columns(self, columns: list[str]) -> list[str]:
         unsupported = [
             column for column in columns if column not in FIRST_MATCHED_COLUMNS
         ]
         if unsupported:
-            raise InvalidConfigError(
-                'sources/first_matched_columns',
-                f'confd cannot match {unsupported} exactly; '
-                f'expected any of {FIRST_MATCHED_COLUMNS}',
+            logger.warning(
+                '%s: confd cannot match %s exactly, ignored; expected any of %s',
+                self.name,
+                unsupported,
+                FIRST_MATCHED_COLUMNS,
             )
-        return columns
+        return [column for column in columns if column in FIRST_MATCHED_COLUMNS]
 
     def _fetch_exact_matches(
         self, column: str, terms: list[str]
@@ -194,7 +345,7 @@ class WazoUserPlugin(BaseSourcePlugin):
             if getattr(response, 'status_code', None) == 404:
                 logger.info('%s: confd knows no user %s', self.name, unique_id)
                 return None
-            logger.warning('%s: confd request failed: %s', self.name, e)
+            logger.error('%s: confd request failed: %s', self.name, e)
             raise SourceUnavailable(self.name)
 
         return user
@@ -213,11 +364,20 @@ class WazoUserPlugin(BaseSourcePlugin):
     def list(
         self, unique_ids: list[str], args: dict[str, Any] | None = None
     ) -> list[SourceResult]:
-        """List contacts by unique id (user uuid)"""
+        """List contacts by unique id (user uuid)
+
+        With a snapshot, the answer comes from it alone: a uuid it does not know
+        (a user created since its load, or deleted) is not listed, and confd is
+        not asked. Without one, confd is asked, in batches.
+        """
+        if (snapshot := self._current_snapshot('favorites')) is not None:
+            return self._results(snapshot.by_uuids(unique_ids))
         results: list[SourceResult] = []
         for start in range(0, len(unique_ids), LIST_BATCH_SIZE):
             batch = unique_ids[start : start + LIST_BATCH_SIZE]
             results.extend(self._fetch_entries(','.join(batch), 'uuid'))
+        # the order of one confd request, whatever the batches
+        results.sort(key=lambda result: sql_order_key(result.fields))
         return results
 
     def _fetch_entries(
@@ -225,31 +385,10 @@ class WazoUserPlugin(BaseSourcePlugin):
     ) -> Iterable[SourceResult]:
         try:
             uuid = self._get_wazo_uuid()
-        except ConnectionError as e:
-            logger.info('%s', e)
-            return []
-        except RequestException as e:
-            response = getattr(e, 'response', None)
-            status_code = getattr(response, 'status_code', None)
-            logger.info(
-                'Cannot fetch UUID status_code "%s". No results will be returned',
-                status_code,
-            )
-            return []
-
-        try:
             entries = self._fetch_users(term, column)
-        except ConnectionError as e:
-            logger.info('%s', e)
-            return []
         except RequestException as e:
-            response = getattr(e, 'response', None)
-            status_code = getattr(response, 'status_code', None)
-
-            logger.info(
-                'Cannot fetch entries status_code "%s". No results will be returned',
-                status_code,
-            )
+            # a lookup or favorites fan out to many sources: answer the others
+            logger.error('%s: confd request failed, no result: %s', self.name, e)
             return []
 
         return (self._source_result_from_entry(entry, uuid) for entry in entries)

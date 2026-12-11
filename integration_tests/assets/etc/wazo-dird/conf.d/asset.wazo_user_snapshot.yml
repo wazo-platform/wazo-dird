@@ -1,0 +1,3 @@
+wazo_user_backend:
+  contacts_cache_ttl: 4
+  contacts_cache_page_size: 1000

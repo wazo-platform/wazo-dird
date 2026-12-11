@@ -1,4 +1,4 @@
-# Copyright 2019-2024 The Wazo Authors  (see the AUTHORS file)
+# Copyright 2019-2026 The Wazo Authors  (see the AUTHORS file)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from __future__ import annotations
@@ -6,10 +6,11 @@ from __future__ import annotations
 import logging
 from typing import Any, cast
 
-from wazo_dird import BaseServicePlugin, database
+from wazo_dird import BaseServicePlugin, BaseSourcePlugin, database
 from wazo_dird.database.helpers import Session
 from wazo_dird.database.queries.base import Direction
 from wazo_dird.database.queries.source import SourceBody, SourceInfo
+from wazo_dird.exception import NoSuchSource
 from wazo_dird.plugin_manager import ServiceDependencies
 from wazo_dird.source_manager import SourceManager
 
@@ -57,6 +58,16 @@ class _SourceService:
         self, backend: str, source_uuid: str, visible_tenants: list[str]
     ) -> SourceInfo:
         return self._source_crud.get(backend, source_uuid, visible_tenants)
+
+    def get_plugin(
+        self, backend: str, source_uuid: str, visible_tenants: list[str]
+    ) -> BaseSourcePlugin:
+        # access check on source info
+        self._source_crud.get(backend, source_uuid, visible_tenants)
+        plugin = self._source_manager.get(source_uuid)
+        if plugin is None:  # deleted since the check
+            raise NoSuchSource(source_uuid)
+        return plugin
 
     def get_by_uuid(self, uuid: str) -> SourceInfo:
         return self._source_crud.get_by_uuid(uuid)

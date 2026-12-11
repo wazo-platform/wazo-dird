@@ -1,4 +1,4 @@
-# Copyright 2019-2023 The Wazo Authors  (see the AUTHORS file)
+# Copyright 2019-2026 The Wazo Authors  (see the AUTHORS file)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 from hamcrest import (
@@ -117,17 +117,19 @@ class TestWazoContactList(BaseDirdIntegrationTest):
             ),
         )
 
-    def test_with_no_confd(self):
-        self.stop_service('america')
-        try:
-            assert_that(
-                calling(self.contacts).with_args(self.client, self.source_uuid),
-                raises(Exception).matching(
-                    has_properties(response=has_properties(status_code=503))
-                ),
-            )
-        finally:
-            self.start_service('america')
+    def test_with_no_confd_and_no_cache(self):
+        with self.dird_with_config({'wazo_user_backend': {'contacts_cache_ttl': 0}}):
+            self.wait_strategy.wait(self.dird)
+            self.stop_service('america')
+            try:
+                assert_that(
+                    calling(self.contacts).with_args(self.client, self.source_uuid),
+                    raises(Exception).matching(
+                        has_properties(response=has_properties(status_code=503))
+                    ),
+                )
+            finally:
+                self.start_service('america')
 
     def contacts(self, client, uuid, *args, **kwargs):
         return client.backends.list_contacts_from_source(

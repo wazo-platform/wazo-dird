@@ -27,7 +27,13 @@ class TestWazoUser(DirdAssetRunningTestCase):
     def setUp(self):
         super().setUp()
         self.backend = BackendWrapper(
-            'wazo', {'config': self.backend_config(), 'api': Mock()}
+            'wazo',
+            {
+                'config': self.backend_config(),
+                'api': Mock(),
+                # these tests cover the confd path; the cache has its own suite
+                'main_config': {'wazo_user_backend': {'contacts_cache_ttl': 0}},
+            },
         )
         self._dylan = {
             'id': 42,
