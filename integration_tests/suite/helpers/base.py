@@ -341,6 +341,11 @@ class RequestUtilMixin:
         return requests.get(*args, **kwargs)
 
     @staticmethod
+    def head(*args, **kwargs):
+        kwargs = RequestUtilMixin._update_headers(kwargs)
+        return requests.head(*args, **kwargs)
+
+    @staticmethod
     def post(*args, **kwargs):
         kwargs = RequestUtilMixin._update_headers(
             kwargs, defaults={'Content-Type': 'application/json'}

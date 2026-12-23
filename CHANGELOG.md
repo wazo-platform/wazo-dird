@@ -19,6 +19,9 @@
   the sub-tenants as before; such a source has no user cache. A source with
   `auth: {username, password}` reads only the tenant of that user.
 
+* `GET /0.1/directories/<profile>/sources` now answers with `Cache-Control`
+  and `Vary` headers, configured by the new `rest_api.cache_control` option.
+
 ## 26.11
 
 * `limit=0` now returns an empty page on all list endpoints. Before,
