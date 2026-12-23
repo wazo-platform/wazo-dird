@@ -24,6 +24,7 @@ def get_json_body() -> Any:
 
 
 class ErrorCatchingResource(Resource):
+    cache_control_key: str | None = None
     method_decorators = [
         mallow_helpers.handle_validation_exception,
         rest_api_helpers.handle_api_exception,

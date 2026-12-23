@@ -42,6 +42,10 @@ rest_api:
   # https://wazo-platform.org/uc-doc/system/performance/
   max_threads: 100
 
+  # How long a resource's GET response stays fresh in a client cache, in seconds.
+  cache_control:
+    profile_sources: 60  # GET /0.1/directories/<profile>/sources
+
 # Authentication server connection settings
 auth:
   host: localhost

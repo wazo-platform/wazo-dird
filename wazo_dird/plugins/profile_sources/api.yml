@@ -18,6 +18,19 @@ paths:
           description: List of sources
           schema:
             $ref: '#/definitions/ProfileSourceItems'
+          headers:
+            Cache-Control:
+              type: string
+              description: "`private, max-age=<seconds>`: how long a client may
+                reuse the response from its own cache. Configured by
+                `rest_api.cache_control.profile_sources` (default `60`); `0`
+                makes the response expire at once and `null` removes the
+                header."
+            Vary:
+              type: string
+              description: "Includes `X-Auth-Token, Wazo-Tenant` when
+                `Cache-Control` is sent: a cached response is reused only for
+                the same token and tenant."
         '400':
           $ref: '#/responses/InvalidParameters'
         '404':

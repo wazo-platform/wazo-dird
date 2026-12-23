@@ -17,6 +17,12 @@ from xivo.http_helpers import ReverseProxied
 
 from .config import Config, RestAPIConfig
 from .http import AuthResource, ErrorCatchingResource
+from .http_cache import (
+    CACHE_CONTROL_CONFIG_KEY,
+    add_cache_control,
+    sanitized_max_ages,
+    warn_unknown_keys,
+)
 
 # Compatibility for old plugins < 22.03
 __all__ = [
@@ -44,6 +50,7 @@ class CoreRestApi:
         app.permanent_session_lifetime = timedelta(minutes=5)
         app.config.update(global_config)
         self.load_cors()
+        self.load_cache_control()
         self.server: wsgi.DynamicWSGIServer | None = None
         self._stopped = threading.Event()
         self.app = app
@@ -55,7 +62,18 @@ class CoreRestApi:
         if enabled:
             CORS(app, **cors_config)
 
+    def load_cache_control(self) -> None:
+        max_ages = sanitized_max_ages(dict(self.config.get('cache_control') or {}))
+        app.config[CACHE_CONTROL_CONFIG_KEY] = max_ages
+        if max_ages:
+            logger.info(
+                'Cache-Control max-age: %s',
+                ', '.join(f'{key}={max_ages[key]}s' for key in sorted(max_ages)),
+            )
+            app.after_request(add_cache_control)
+
     def run(self) -> None:
+        warn_unknown_keys(app)
         bind_addr = (self.config['listen'], self.config['port'])
 
         wsgi_app = ReverseProxied(ProxyFix(wsgi.WSGIPathInfoDispatcher({'/': app})))

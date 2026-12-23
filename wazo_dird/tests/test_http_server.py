@@ -1,6 +1,7 @@
 # Copyright 2026 The Wazo Authors  (see the AUTHORS file)
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+import logging
 from typing import cast
 from unittest.mock import patch
 
@@ -10,9 +11,8 @@ from wazo_dird.config import Config
 from wazo_dird.http_server import CoreRestApi
 
 
-@pytest.fixture
-def rest_api():
-    config = {
+def make_config(**rest_api):
+    return {
         'auth': {},
         'rest_api': {
             'listen': '127.0.0.1',
@@ -22,9 +22,14 @@ def rest_api():
             'certificate': None,
             'private_key': None,
             'cors': {'enabled': False},
+            **rest_api,
         },
     }
-    return CoreRestApi(cast(Config, config))
+
+
+@pytest.fixture
+def rest_api():
+    return CoreRestApi(cast(Config, make_config()))
 
 
 def test_stop_before_run_does_not_raise_and_sets_the_tombstone(rest_api):
@@ -47,3 +52,17 @@ def test_stop_after_run_stops_the_server(wsgi, rest_api):
     rest_api.stop()
 
     wsgi.DynamicWSGIServer.return_value.stop.assert_called_once_with()
+
+
+def test_an_empty_cache_control_option_is_accepted():
+    CoreRestApi(cast(Config, make_config(cache_control=None)))
+
+
+@patch('wazo_dird.http_server.wsgi')
+def test_run_warns_about_a_cache_control_key_of_no_resource(wsgi, caplog):
+    rest_api = CoreRestApi(cast(Config, make_config(cache_control={'typo': 60})))
+
+    with caplog.at_level(logging.WARNING):
+        rest_api.run()
+
+    assert 'rest_api.cache_control.typo' in caplog.text
