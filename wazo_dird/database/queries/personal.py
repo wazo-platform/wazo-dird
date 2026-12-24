@@ -42,8 +42,12 @@ class PersonalContactSearchEngine(ContactSearchEngine):
     ) -> dict[str, ContactInfo]:
         return self._find_contacts_for_extens(self._scope(user_uuid), extens)
 
-    def find_personal_contacts(self, user_uuid: str, term: str) -> list[ContactInfo]:
-        return self._find_contacts(self._scope(user_uuid), self._search_filter(term))
+    def find_personal_contacts(
+        self, user_uuid: str, term: str, limit: int | None = None
+    ) -> list[ContactInfo]:
+        return self._find_contacts(
+            self._scope(user_uuid), self._search_filter(term), limit=limit
+        )
 
     def list_personal_contacts(
         self, user_uuid: str, uuids: list[str] | None = None

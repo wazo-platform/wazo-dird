@@ -17,6 +17,9 @@ from wazo_dird.plugins.source_result import _SourceResult as SourceResult
 logger = logging.getLogger(__name__)
 timing_logger = logger.getChild('timing')
 
+# clients read only the first results; the API has no limit parameter yet
+DEFAULT_LOOKUP_LIMIT = 50
+
 
 class LookupServicePlugin(BaseServicePlugin):
     def __init__(self) -> None:
@@ -85,7 +88,12 @@ class _LookupService(helpers.BaseService):
         user_uuid: str | None,
         token: str | None = None,
     ) -> list[SourceResult]:
-        args = LookupArgs(token=token, user_uuid=user_uuid, xivo_user_uuid=user_uuid)
+        args = LookupArgs(
+            token=token,
+            user_uuid=user_uuid,
+            xivo_user_uuid=user_uuid,
+            limit=DEFAULT_LOOKUP_LIMIT,
+        )
         futures = [
             self._async_search(source, term, args)
             for source in self.source_from_profile(profile_config)
@@ -100,7 +108,8 @@ class _LookupService(helpers.BaseService):
         done, not_done = wait(futures, **params)
         results = []
         backend_stats: list[helpers.BackendStat] = []
-        for future in done:
+        # in the profile order, so that the cut is the same for the same request
+        for future in (f for f in futures if f in done):
             contacts, timing = future.result()
             backend_stats.append(
                 helpers.BackendStat.finished(
@@ -110,4 +119,4 @@ class _LookupService(helpers.BaseService):
             results.extend(contacts)
         backend_stats.extend(helpers.BackendStat.from_future(f) for f in not_done)
         helpers.log_backend_stats(timing_logger, 'lookup', backend_stats)
-        return results
+        return results[:DEFAULT_LOOKUP_LIMIT]

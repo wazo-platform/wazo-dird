@@ -12,7 +12,7 @@ from hamcrest import assert_that, contains_string, equal_to, none, not_
 from wazo_dird.helpers import ProfileConfig
 from wazo_dird.plugin_manager import ServiceDependencies
 
-from ..plugin import LookupServicePlugin, _LookupService
+from ..plugin import DEFAULT_LOOKUP_LIMIT, LookupServicePlugin, _LookupService
 
 
 def _deps(deps: dict) -> ServiceDependencies:
@@ -182,3 +182,55 @@ class TestLookupPerBackendLatency(unittest.TestCase):
 
         assert_that(messages[0], contains_string('fast status=done'))
         assert_that(messages[0], contains_string('slow status=running'))
+
+
+class TestLookupDefaultLimit(unittest.TestCase):
+    def _lookup(self, *sources: Mock) -> list:
+        source_manager = Mock()
+        source_manager.get.side_effect = list(sources)
+        service = _LookupService(
+            config={}, source_manager=source_manager, controller=Mock()
+        )
+        self.addCleanup(service.stop)
+        profile = {
+            'name': 'test',
+            'services': {
+                'lookup': {
+                    'sources': [{'uuid': f'src-{i}'} for i in range(len(sources))]
+                }
+            },
+        }
+        return service.lookup(cast(ProfileConfig, profile), 'tenant', 'alice', 'user')
+
+    @staticmethod
+    def _source(results: list) -> Mock:
+        source = Mock()
+        source.search.return_value = results
+        return source
+
+    def test_that_each_source_is_given_the_limit(self):
+        source = self._source([])
+
+        self._lookup(source)
+
+        _, args = source.search.call_args[0]
+        assert_that(args['limit'], equal_to(DEFAULT_LOOKUP_LIMIT))
+
+    def test_that_the_aggregated_results_are_capped_at_the_limit(self):
+        sources = [self._source(list(range(DEFAULT_LOOKUP_LIMIT))) for _ in range(2)]
+
+        results = self._lookup(*sources)
+
+        assert_that(len(results), equal_to(DEFAULT_LOOKUP_LIMIT))
+
+    def test_that_the_cut_keeps_the_results_in_the_profile_order(self):
+        count = 10
+        per_source = DEFAULT_LOOKUP_LIMIT // count + 1
+        sources = [
+            self._source([(i, j) for j in range(per_source)]) for i in range(count)
+        ]
+
+        results = self._lookup(*sources)
+
+        expected = [(i, j) for i in range(count) for j in range(per_source)]
+        assert_that(results, equal_to(expected[:DEFAULT_LOOKUP_LIMIT]))

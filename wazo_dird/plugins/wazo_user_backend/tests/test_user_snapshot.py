@@ -17,6 +17,8 @@ from hamcrest import (
 )
 from requests.exceptions import ConnectionError
 
+from wazo_dird.plugins.base_plugins import LookupArgs
+
 from .. import plugin as plugin_module
 from ..cache import Executor
 from ..plugin import WazoUserPlugin
@@ -68,6 +70,17 @@ class TestUserSnapshot(SnapshotPluginTestCase):
             ]:
                 with self.subTest(columns=columns, term=term):
                     assert_that(cached.search(term), equal_to(live.search(term)))
+
+    def test_search_gives_the_first_users_up_to_the_limit(self) -> None:
+        live = self.make_plugin({'wazo_user_backend': {'contacts_cache_ttl': 0}})
+        cached = self.make_loaded_plugin({})
+        args = LookupArgs(token=None, user_uuid=None, xivo_user_uuid=None, limit=2)
+
+        for plugin in (live, cached):
+            results = plugin.search('', args)
+            assert_that(
+                [result.fields['id'] for result in results], contains_exactly(4, 2)
+            )
 
     def test_search_orders_users_as_confd_does_with_an_empty_or_null_lastname(
         self,

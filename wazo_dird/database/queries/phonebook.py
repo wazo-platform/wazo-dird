@@ -94,8 +94,10 @@ class PhonebookContactSearchEngine(ContactSearchEngine):
             return False
         return phonebook_selector(self._visible_tenants, self._phonebook_key)
 
-    def find_contacts(self, term: str) -> list[ContactInfo]:
-        return self._find_contacts(self._scope(), self._search_filter(term))
+    def find_contacts(self, term: str, limit: int | None = None) -> list[ContactInfo]:
+        return self._find_contacts(
+            self._scope(), self._search_filter(term), limit=limit
+        )
 
     def find_first_contact(self, term: str) -> ContactInfo | None:
         contacts = self._find_contacts(

@@ -386,8 +386,9 @@ class TestWazoUserSnapshotLoad(BaseSnapshotTest):
 
         results = self.lookup('filler', 'default')['results']
         entry_ids = {result['relations']['source_entry_id'] for result in results}
-        assert_that(results, has_length(2499))
-        assert_that(entry_ids, has_length(2499))
+        # the lookup returns at most 50 results
+        assert_that(results, has_length(50))
+        assert_that(entry_ids, has_length(50))
         listing = self.contacts(limit=5, offset=0, order='lastname')
         assert_that(listing['total'], equal_to(2500))
         assert_that(

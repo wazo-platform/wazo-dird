@@ -55,12 +55,32 @@ class TestPersonalBackend(TestCase):
         self._source.search(
             'alice',
             LookupArgs(
-                token='valid-token', user_uuid=SOME_UUID, xivo_user_uuid=SOME_UUID
+                token='valid-token',
+                user_uuid=SOME_UUID,
+                xivo_user_uuid=SOME_UUID,
+                limit=None,
             ),
         )
 
         self._search_engine.find_personal_contacts.assert_called_once_with(
-            SOME_UUID, 'alice'
+            SOME_UUID, 'alice', limit=None
+        )
+
+    def test_that_search_forwards_the_limit_to_the_search_engine(self):
+        self._search_engine.find_personal_contacts.return_value = [CONTACT_1]
+
+        self._source.search(
+            'alice',
+            LookupArgs(
+                token='valid-token',
+                user_uuid=SOME_UUID,
+                xivo_user_uuid=SOME_UUID,
+                limit=7,
+            ),
+        )
+
+        self._search_engine.find_personal_contacts.assert_called_once_with(
+            SOME_UUID, 'alice', limit=7
         )
 
     def test_that_search_without_user_returns_nothing(self):
@@ -68,7 +88,9 @@ class TestPersonalBackend(TestCase):
 
         result = self._source.search(
             'alice',
-            LookupArgs(token='valid-token', user_uuid=None, xivo_user_uuid=None),
+            LookupArgs(
+                token='valid-token', user_uuid=None, xivo_user_uuid=None, limit=None
+            ),
         )
 
         assert_that(result, empty())

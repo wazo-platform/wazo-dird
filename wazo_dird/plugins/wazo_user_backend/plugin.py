@@ -169,9 +169,10 @@ class WazoUserPlugin(BaseSourcePlugin):
 
     def search(self, term: str, args: LookupArgs | None = None) -> list[SourceResult]:
         clean_term = unidecode(term.lower())
+        limit = args['limit'] if args else None
         snapshot = self._current_snapshot('lookup')
         if snapshot is not None:
-            return self._results(snapshot.search(clean_term))
+            return self._results(snapshot.search(clean_term)[:limit])
         entries = list(self._fetch_entries(term))
 
         def match_fn(entry: SourceResult) -> bool:
@@ -182,7 +183,7 @@ class WazoUserPlugin(BaseSourcePlugin):
         logger.debug(
             'Fetched %d entries, %d match the term', len(entries), len(matches)
         )
-        return matches
+        return matches[:limit]
 
     def _results(self, users: Iterable[User]) -> list[SourceResult]:
         # a snapshot exists, so its load already read the uuid

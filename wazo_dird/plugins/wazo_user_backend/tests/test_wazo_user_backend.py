@@ -539,3 +539,12 @@ class TestWazoUserBackendSearch(_BaseTest):
         result = self._source._fetch_entries()
 
         assert_that(result, empty())
+
+    def test_that_first_match_never_limits_confd(self):
+        self._source._first_matched_columns = ['exten']
+
+        self._source.first_match('1234', {'limit': 7})
+
+        self._confd_client.users.list.assert_called_once_with(
+            view='directory', exten='1234'
+        )
