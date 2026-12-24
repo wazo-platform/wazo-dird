@@ -6,6 +6,7 @@ from __future__ import annotations
 import builtins
 import logging
 from collections.abc import Iterator
+from itertools import islice
 from typing import Any, cast
 
 from requests import HTTPError
@@ -95,7 +96,9 @@ class ConferencePlugin(BaseSourcePlugin):
         clean_term = unidecode(term.lower())
         contacts = self._fetch_contacts()
         matching_contacts = (c for c in contacts if self._search_filter(clean_term, c))
-        results = [self._SourceResult(c) for c in matching_contacts]
+        # confd cannot search the incalls, so the cut comes after this filter
+        limit = args['limit'] if args else None
+        results = [self._SourceResult(c) for c in islice(matching_contacts, limit)]
         logger.debug('Found %s conferences', len(results))
         return results
 
