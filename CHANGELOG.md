@@ -1,5 +1,11 @@
 # Changelog
 
+## 27.01
+
+* `POST /0.1/personal` and `POST /0.1/personal/import` now ignore a client `id`:
+  the server assigns it. Before, it set the contact uuid, and the import
+  rejected a row with an `id` that already existed.
+
 ## 26.12
 
 * New endpoint `GET /0.1/metrics`: Prometheus metrics, without authentication.
